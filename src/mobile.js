@@ -79,6 +79,12 @@ function wireDrawers() {
   $('library').addEventListener('click', e => {
     if (narrow() && e.target.closest('.lib-item') && !e.target.closest('[data-edit-custom]')) setTimeout(closeDrawers, 0);
   });
+  // 右パネルから「壁を描く」「＋ コンセント」などを始めたら、図をタップできるようにパネルを閉じる
+  let lastMode = state.mode;
+  subscribe(() => {
+    if (state.mode !== lastMode && state.mode !== 'select' && narrow()) closeDrawers();
+    lastMode = state.mode;
+  });
   // 壁を描くモード：タッチでは右クリック・Esc が使えないので「区切る」ボタンを出す
   subscribe(() => {
     const mb = $('mode-banner');

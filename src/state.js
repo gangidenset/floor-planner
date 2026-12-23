@@ -8,11 +8,11 @@ const listeners = new Set();
 
 export const state = {
   project: null,
-  selection: null,          // { kind: 'furniture' | 'opening', id }
+  selection: null,          // { kind: 'furniture' | 'opening' | 'wall' | 'point' | 'measure', id }
   preview: null,            // AI提案のプレビュー { proposal }
   proposals: [],            // AI提案の一覧
   mode: 'select',           // 'select' | 'calibrate' | 'room' | 'bg'
-  settings: { grid: true, snap: true, gridSize: 10, dims: true, labels: true, showBg: true, issues: true, wallThickness: 12, wallMoveConnected: true }, // issues: チェックで問題のある家具を赤い点線で囲む、wallThickness: 描く壁の厚み（cm）
+  settings: { grid: true, snap: true, gridSize: 10, dims: true, labels: true, showBg: true, issues: true, points: true, measures: true, wallThickness: 12, wallMoveConnected: true }, // issues: チェックで問題のある家具を赤い点線で囲む、wallThickness: 描く壁の厚み（cm）
   dirty: false,
   savedAt: null,
 };
@@ -74,12 +74,24 @@ export function getWall(id) {
   return (state.project.walls || []).find(w => w.id === id);
 }
 
+/** 設備の印（コンセント・TV端子・照明） */
+export function getPoint(id) {
+  return (state.project.points || []).find(o => o.id === id);
+}
+
+/** 実測メモ */
+export function getMeasure(id) {
+  return (state.project.measures || []).find(m => m.id === id);
+}
+
 export function findSelected() {
   const s = state.selection;
   if (!s) return null;
   if (s.kind === 'wall') return getWall(s.id);
   if (s.kind === 'furniture') return getItem(s.id);
   if (s.kind === 'opening') return getOpening(s.id);
+  if (s.kind === 'point') return getPoint(s.id);
+  if (s.kind === 'measure') return getMeasure(s.id);
   return null;
 }
 

@@ -1,6 +1,7 @@
 // シーン（背景・部屋・家具）の SVG 文字列生成。キャンバス・サムネイル・PNG書き出しで共通利用。
 import { furnitureSVG } from './furniture.js';
 import { roomSVG } from './floorplan.js';
+import { marksSVG } from './plan-marks.js';
 import { layerOf } from './data/furniture-library.js';
 import { escapeHtml } from './geometry.js';
 
@@ -41,7 +42,7 @@ export function thumbnailSVG(project, furniture, { width = 240, height = 160 } =
 }
 
 /** PNG 書き出し用の単独 SVG */
-export function exportSVG(project, furniture, { showBg = true, dims = true, labels = true, title = '', pxPerCm = 2 } = {}) {
+export function exportSVG(project, furniture, { showBg = true, dims = true, labels = true, points = true, measures = false, title = '', pxPerCm = 2 } = {}) {
   const r = project.room;
   const margin = 70;
   const x0 = r.x - margin, y0 = r.y - margin - 30;
@@ -52,6 +53,7 @@ export function exportSVG(project, furniture, { showBg = true, dims = true, labe
   if (showBg) s += `<g>${backgroundSVG(project)}</g>`;
   s += roomSVG(project, { px, dims, interactive: false });
   s += furnitureLayerSVG(furniture, { labels, interactive: false });
+  s += marksSVG(project, { px, points, measures });
   // 縮尺バー（100cm）
   const bx = r.x, by = r.y + r.depth + margin - 15;
   s += `<g><rect x="${bx}" y="${by}" width="100" height="6" fill="#3d3a37"/><rect x="${bx + 50}" y="${by}" width="50" height="6" fill="#fff" stroke="#3d3a37" stroke-width="1"/>

@@ -126,6 +126,8 @@ input[type="color"] { width: 40px; height: 30px; padding: 2px; border: 1px solid
 .canvas .furniture.locked { cursor: pointer; }
 .canvas .opening { cursor: ew-resize; }
 .canvas .wall { cursor: move; }
+.canvas .plan-point, .canvas .measure-memo { cursor: move; }
+.section details > summary { cursor: pointer; color: var(--accent); }
 .canvas [data-handle] { cursor: pointer; }
 .canvas .handle-n, .canvas .handle-s { cursor: ns-resize; }
 .canvas .handle-e, .canvas .handle-w { cursor: ew-resize; }

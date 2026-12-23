@@ -1,5 +1,5 @@
 // 左パネル（家具ライブラリ）・右パネル（配置設定・チェック）
-import { state, emit, commit, select, beginTransaction, endTransaction, inTransaction, getItem, getOpening, getWall, activeLayout, selectedIds } from './state.js';
+import { state, emit, commit, select, beginTransaction, endTransaction, inTransaction, getItem, getOpening, getWall, getPoint, getMeasure, activeLayout, selectedIds } from './state.js';
 import { CATEGORIES, LIBRARY, getSpec } from './data/furniture-library.js';
 import { previewSVG } from './furniture.js';
 import { escapeHtml, normAngle } from './geometry.js';
@@ -12,6 +12,7 @@ import { openPlanReview } from './plan-review.js';
 import { openCalibratePlan } from './calibrate-plan.js';
 import { editCustomFurniture } from './custom-furniture.js';
 import { M2_PER_JO } from './plan-detect.js';
+import { marksPanelHTML, pointPropsHTML, measurePropsHTML, measureStateText } from './plan-marks.js';
 
 // ---------------------------------------------------------------------------
 // 家具ライブラリ
@@ -81,6 +82,8 @@ function resolve(path) {
     item: sel?.kind === 'furniture' ? getItem(sel.id) : null,
     op: sel?.kind === 'opening' ? getOpening(sel.id) : null,
     wall: sel?.kind === 'wall' ? getWall(sel.id) : null,
+    point: sel?.kind === 'point' ? getPoint(sel.id) : null,
+    memo: sel?.kind === 'measure' ? getMeasure(sel.id) : null,
     room: p.room,
     bg: p.background,
     layout: activeLayout(),
@@ -103,6 +106,8 @@ function readValue(obj, key) {
 function writeValue(path, input) {
   const [obj, key, scope] = resolve(path);
   if (!obj) return;
+  // 実測メモの長さは、空欄にすると「まだ測っていない」に戻す
+  if (scope === 'memo' && key === 'value') { obj.value = Number(input.value) > 0 ? Number(input.value) : null; return; }
   let v = input.type === 'checkbox' ? input.checked : input.value;
   if (input.type === 'number' || input.type === 'range') {
     if (v === '' || !Number.isFinite(Number(v))) return;
@@ -192,6 +197,8 @@ function panelKey() {
   const p = state.project, s = state.selection;
   return [s?.kind, s?.id, selectedIds().join(), selectedIds().map(id => getItem(id)?.locked).join(), p.activeLayoutId, p.openings.length, (p.walls || []).length, (p.areas || []).map(a => a.id + a.label).join(), p.openings.map(o => o.type + o.wall).join(), p.layouts.length,
     !!p.background, p.background?.visible, state.mode, p.scale?.status, p.isSample,
+    // 何も選んでいないときは印とメモの一覧が出ているので、中身が変わったら作り直す
+    s ? '' : JSON.stringify([p.points, p.measures, p.openings.map(o => [o.label, o.width, o.measured])]), s?.kind === 'point' ? getPoint(s.id)?.kind : '',
     s?.kind === 'furniture' ? getItem(s.id)?.locked : '', s?.kind === 'opening' ? getOpening(s.id)?.type : ''].join('|');
 }
 
@@ -259,6 +266,8 @@ export function initPropsPanel(el) {
       }
       case 'del-area': commit(p => { p.areas = p.areas.filter(a => a.id !== arg); }); break;
       case 'select-opening': select({ kind: 'opening', id: arg }); break;
+      case 'select-point': select({ kind: 'point', id: arg }); break;
+      case 'select-measure': select({ kind: 'measure', id: arg }); break;
       case 'select-item': select({ kind: 'furniture', id: arg }); break;
       case 'mode': A.startMode(arg); break;
       case 'load-plan': document.getElementById('file-plan').click(); break;
@@ -296,6 +305,9 @@ export function renderPropsPanel(validation) {
     else if (scope === 'bg' && k === 'opacity') inp.value = Math.round((obj.opacity ?? 0.9) * 100);
     else inp.value = readValue(obj, k);
   });
+  const memoEl = propsEl.querySelector('#memo-state');
+  const memo = state.selection?.kind === 'measure' && getMeasure(state.selection.id);
+  if (memoEl && memo) memoEl.textContent = measureStateText(memo);
   const issuesEl = propsEl.querySelector('#item-issues');
   if (issuesEl && state.selection?.kind === 'furniture') {
     const html = itemIssuesHTML(validation, state.selection.id);
@@ -325,6 +337,8 @@ function buildProps(validation) {
     const w = getWall(sel.id);
     if (w) return wallProps();
   }
+  if (sel?.kind === 'point' && getPoint(sel.id)) return pointPropsHTML(getPoint(sel.id), field);
+  if (sel?.kind === 'measure' && getMeasure(sel.id)) return measurePropsHTML(field);
   return roomProps();
 }
 
@@ -464,6 +478,7 @@ function openingProps(op) {
       ${field('壁の端からの距離', 'op.offset', { unit: 'cm', min: 0 })}
       ${field('幅', 'op.width', { unit: 'cm', min: 30 })}
     </div>`}
+    <label class="check"><input type="checkbox" data-bind="op.measured"> この幅は実際に測った値</label>
     ${op.type === 'door' ? `<label class="field">ドアの開き方
       <select data-bind="op.style">${Object.entries(DOOR_STYLE_LABELS).map(([k, v]) => `<option value="${k}" ${doorStyle(op) === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>` : ''}
     ${op.type === 'door' && doorStyle(op) !== 'sliding' ? `<label class="field">${doorStyle(op) === 'folding' ? '固定側（たたむ側）' : '吊り元（ヒンジ）'}の位置
@@ -540,6 +555,7 @@ function roomProps() {
       <button data-act="mode" data-arg="place-folding" class="${state.mode === 'place-folding' ? 'active' : ''}">＋ 折れ戸を置く</button>
     </div>
   </div>
+  ${marksPanelHTML(p, state.mode)}
   <div class="section">
     <h3>間取り図（背景画像）</h3>
     ${bg ? `
@@ -621,6 +637,7 @@ export function renderCheckPanel(el, validation, isPreview) {
         <li>ドアの開閉範囲・収納扉の前（約70cm）・窓の前</li>
         <li>ソファの前・ベッドの横・収納の前など「使うためのスペース」</li>
         <li>入口ドアから幅50cm以上の通路でたどり着けるか（「通路表示」で緑色に表示）</li>
+        <li>コンセント・TV端子：家具がコンセントをふさいでいないか、テレビが TV端子から遠すぎないか（印を置いた間取りだけ）</li>
         <li>搬入：玄関と置く部屋のドアを、いちばん薄い向きにして通るか（ドアの有効幅・高さ約200cmで判定）</li>
       </ul>
     </div>`;

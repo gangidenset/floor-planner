@@ -2,6 +2,7 @@
 import { corners, outsideAmount, polygonOverlapDepth, localToWorld, pointInPolygon, aabb, rectPolygon, subtractRect } from './geometry.js';
 import { canOverlap, accessExempt, layerOf, groupOf, ACCESS_RULES } from './data/furniture-library.js';
 import { openingClearZone, openingEnds, openingGapRect, OPENING_LABELS, doorStyle } from './floorplan.js';
+import { pointIssues } from './plan-marks.js';
 import { carryProblems, carryMessage } from './carry-check.js';
 
 const PERSON_HALF_WIDTH = 25; // 通路幅 50cm を確保できるか
@@ -134,6 +135,9 @@ export function validateLayout(project, furniture) {
   // 6. 搬入：玄関と置く部屋のドアを通るか
   // 図面から推定したドア幅での判定は「情報」（家具の枠の色は付けない）、確かめたドア幅なら「注意」
   for (const r of carryProblems(project, furniture)) add(r.estimated ? 'info' : 'warn', 'carry', carryMessage(r), [r.item.id]);
+
+  // 7. コンセント・TV端子（間取りに印を置いてあるときだけ）
+  for (const i of pointIssues(project, furniture)) add(i.level, i.type, i.message, i.itemIds);
 
   const byItem = new Map();
   const rank = { error: 3, warn: 2, info: 1 };

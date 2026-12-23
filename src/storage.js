@@ -3,6 +3,7 @@ import { PROJECT_VERSION } from './data/sample-project.js';
 import { LIBRARY_MAP, registerCustomSpecs } from './data/furniture-library.js';
 import { exportSVG } from './render.js';
 import { uid } from './geometry.js';
+import { cleanMarks } from './plan-marks.js';
 import { exportCustomFurniture, importCustomFurniture } from './custom-furniture.js';
 
 const INDEX_KEY = 'afp:index';
@@ -67,6 +68,7 @@ export function migrateProject(p) {
   p.openings = Array.isArray(p.openings) ? p.openings : [];
   p.walls = Array.isArray(p.walls) ? p.walls : [];
   p.areas = Array.isArray(p.areas) ? p.areas : [];
+  cleanMarks(p);
   p.scale = p.scale || { status: 'unset', cmPerPx: null };
   p.assets = p.assets || {};
   if (!p.layouts.length) p.layouts.push({ id: uid('layout'), name: 'レイアウト1', furniture: [] });

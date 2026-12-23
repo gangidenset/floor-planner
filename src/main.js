@@ -44,6 +44,8 @@ function boot() {
     onWallDrawn: (a, b) => A.addWallSegment(a, b),
     onAreaDrawn: rect => createArea(rect),
     onAreaMissed: () => toast('そこは壁の上か、部屋の外です。部屋の中をクリックしてください'),
+    onPlacePoint: (kind, pt, free) => A.placePoint(kind, pt, free),
+    onMemoDrawn: (a, b) => A.addMeasure(a, b),
     snapOpening: (op, pt) => A.snapToWall(state.project, op, pt),
   });
   initLibrary($('library'), $('lib-search'));
@@ -83,6 +85,10 @@ function onState(reason) {
     renderAIPanel();
   }
 
+  // 印・メモを付けたときは表示が自動でオンになるので、チェックボックスを合わせる
+  $('opt-points').checked = state.settings.points;
+  $('opt-measures').checked = state.settings.measures;
+
   // ヘッダー
   const nameInput = $('project-name');
   if (document.activeElement !== nameInput) nameInput.value = p.name;
@@ -112,7 +118,7 @@ function renderBanners() {
   area.classList.toggle('mode-calibrate', state.mode === 'calibrate');
   area.classList.toggle('mode-room', state.mode === 'room');
   area.classList.toggle('mode-erase', state.mode === 'erase');
-  area.classList.toggle('mode-place', state.mode.startsWith('place-') || state.mode === 'measure' || state.mode === 'draw-wall' || state.mode === 'draw-area');
+  area.classList.toggle('mode-place', state.mode.startsWith('place-') || state.mode === 'measure' || state.mode === 'draw-wall' || state.mode === 'draw-area' || state.mode === 'add-memo' || state.mode.startsWith('point-'));
   $('btn-measure')?.classList.toggle('active', state.mode === 'measure');
   const mb = $('mode-banner');
   const msgs = {
@@ -126,11 +132,15 @@ function renderBanners() {
     'place-window': '<strong>窓を置く</strong>：窓を付けたい<strong>壁の上をクリック</strong>してください',
     'draw-wall': '<strong>壁を描く</strong>：始点と終点を<strong>クリック</strong>して壁を引きます。続けてクリックすると、つながった壁を引けます。<strong>数字を打って Enter</strong> でその長さに。右クリック・ダブルクリック・Esc で区切り、もう一度 Esc で終了（Alt で縦横にそろえない）',
     'draw-area': '<strong>部屋を描く</strong>：壁に囲まれた所を<strong>クリック</strong>すると、その範囲を部屋にします（ドア・窓の所は閉じているものとして扱います）。<strong>ドラッグ</strong>で長方形の部屋も描けます',
+    'point-outlet': '<strong>コンセントを置く</strong>：コンセントのある<strong>壁の、部屋の側をクリック</strong>してください（続けて置けます）',
+    'point-tv': '<strong>TV端子を置く</strong>：TV端子のある<strong>壁の、部屋の側をクリック</strong>してください（続けて置けます）',
+    'point-light': '<strong>照明を置く</strong>：天井の照明の位置を<strong>クリック</strong>してください（続けて置けます）',
+    'add-memo': '<strong>実測メモを付ける</strong>：測った所の<strong>両端を順にクリック</strong>すると、長さを入力できます（近くの壁の面に吸い付きます。Alt で解除）',
     measure: '<strong>距離を測る</strong>：測りたい<strong>2点を順にクリック</strong>してください（Shift で縦・横にそろえる。もう一度クリックで測り直し）',
   };
   if (msgs[state.mode]) {
     mb.hidden = false;
-    const done = state.mode === 'bg' || state.mode === 'erase' || state.mode === 'measure' || state.mode === 'draw-wall' || state.mode === 'draw-area';
+    const done = state.mode === 'bg' || state.mode === 'erase' || state.mode === 'measure' || state.mode === 'draw-wall' || state.mode === 'draw-area' || state.mode === 'add-memo' || state.mode.startsWith('point-');
     mb.innerHTML = `<span>${msgs[state.mode]}</span><button id="mode-done" class="${done ? 'primary' : ''}">${done ? '完了' : 'キャンセル'}</button>`;
     $('mode-done').onclick = () => A.endMode();
   } else mb.hidden = true;
@@ -315,7 +325,7 @@ async function exportPng() {
   try {
     const furniture = state.preview ? state.preview.proposal.furniture : furnitureList();
     const title = `${state.project.name} ／ ${state.preview ? state.preview.proposal.title : activeLayout().name}`;
-    await storage.exportPNG(state.project, furniture, { showBg: state.settings.showBg, dims: state.settings.dims, labels: state.settings.labels, title });
+    await storage.exportPNG(state.project, furniture, { showBg: state.settings.showBg, dims: state.settings.dims, labels: state.settings.labels, points: state.settings.points, measures: state.settings.measures, title });
     toast('PNG画像を書き出しました', 'ok');
   } catch (e) {
     toast(e.message, 'error');
@@ -336,6 +346,8 @@ function showHelp() {
       <li><strong>壁を描く</strong>：右パネルの「壁を描く」または <kbd>W</kbd> キー。クリックで始点・終点（続けてクリックでつながった壁）、数字＋<kbd>Enter</kbd> で長さ指定、<kbd>Esc</kbd> で区切り</li>
       <li><strong>部屋を描く</strong>：右パネルの「部屋を描く」で、壁に囲まれた所をクリック（ドラッグで長方形）。名前を付けると、AI提案の「配置する範囲」に使えます</li>
       <li><strong>実寸で合わせる</strong>：右パネルの「📐 実寸で合わせる」で、測った長さ・ドアの幅を入れて間取りを実寸に直す</li>
+      <li><strong>コンセント・TV端子・照明</strong>：右パネルの「＋ コンセント」などを押して、位置をクリック。家具がふさぐとチェックで知らせます</li>
+      <li><strong>実測メモ</strong>：右パネルの「📐 実測メモを付ける」で両端をクリックし、測った長さを入力。空欄なら「まだ測っていない所」として残ります</li>
       <li><strong>立体表示</strong>：下の「🧊 立体表示」または <kbd>V</kbd> キー。斜め上から見た図を90°ずつ回して確認</li>
       <li><strong>印刷・PDF</strong>：「その他」→「印刷・PDF」で寸法入りの間取り図を A4 に（PDF は印刷画面で「PDF に保存」）</li>
       <li><strong>距離を測る</strong>：下の「📏 測る」または <kbd>M</kbd> キーで、2点をクリック（<kbd>Shift</kbd> で縦・横にそろえる）</li>
@@ -439,6 +451,8 @@ function wireUI() {
   bindOpt('opt-dims', 'dims');
   bindOpt('opt-labels', 'labels');
   bindOpt('opt-issues', 'issues');
+  bindOpt('opt-points', 'points');
+  bindOpt('opt-measures', 'measures');
   // 通路表示はキャンバス側で持っている
   $('opt-flow').checked = loadOpt('flow', false);
   if ($('opt-flow').checked) setFlowOverlay(true);

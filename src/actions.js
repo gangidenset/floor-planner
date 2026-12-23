@@ -6,7 +6,8 @@ import { viewCenter, resetCalibration, fitToView } from './canvas.js';
 import { uid, normAngle, deepClone, itemsOverlap, outsideAmount, corners, rectPolygon, polygonOverlapDepth, localToWorld, rotatePoint } from './geometry.js';
 import { clampOpening, wallSegment, OPENING_LABELS, DOOR_STYLE_LABELS, openingClearZone } from './floorplan.js';
 import { subtractRect } from './geometry.js';
-import { toast } from './ui.js';
+import { toast, modal } from './ui.js';
+import { POINT_KINDS, snapToWallFace, drawnLength } from './plan-marks.js';
 import { attachedChairs, followTable, poseOf, withAttachedChairs } from './table-chairs.js';
 
 /** ダイニングテーブルのまわりに置く椅子の位置（テーブルのローカル座標と向き）。テーブルの人数分 */
@@ -151,6 +152,10 @@ export function deleteSelected() {
     commit(p => { p.openings = p.openings.filter(o => o.id !== sel.id); });
   } else if (sel.kind === 'wall') {
     commit(p => { p.walls = p.walls.filter(w => w.id !== sel.id); });
+  } else if (sel.kind === 'point') {
+    commit(p => { p.points = p.points.filter(o => o.id !== sel.id); });
+  } else if (sel.kind === 'measure') {
+    commit(p => { p.measures = p.measures.filter(m => m.id !== sel.id); });
   }
   select(null);
 }
@@ -264,7 +269,11 @@ export function resizeWall(p, wall, length, withConnected = true) {
     const touching = (p.walls || []).filter(o => o !== wall
       && end.x >= o.x - tol && end.x <= o.x + o.w + tol && end.y >= o.y - tol && end.y <= o.y + o.h + tol);
     for (const o of touching) {
-      // その壁に付いているドア・窓も一緒に
+      // その壁の面に付いているコンセントなどの印と、ドア・窓も一緒に
+      for (const pt of p.points || []) {
+        if (pt.kind === 'light' || pt.x < o.x - 1 || pt.x > o.x + o.w + 1 || pt.y < o.y - 1 || pt.y > o.y + o.h + 1) continue;
+        if (horiz) pt.x += delta; else pt.y += delta;
+      }
       for (const op of p.openings) {
         if (op.wall !== 'free') continue;
         if (op.x >= o.x - 2 && op.x <= o.x + o.w + 2 && op.y >= o.y - 2 && op.y <= o.y + o.h + 2) {
@@ -343,6 +352,33 @@ export function snapToWall(p, op, pt) {
   if (best.w >= best.h) { op.orient = 'h'; op.y = Math.round(best.y + best.h / 2); op.x = Math.round(pt.x); }
   else { op.orient = 'v'; op.x = Math.round(best.x + best.w / 2); op.y = Math.round(pt.y); }
   return true;
+}
+
+/** コンセント・TV端子・照明の印を置く（続けて置けるように、モードはそのまま） */
+export function placePoint(kind, pt, free = false) {
+  const q = kind === 'light' || free ? { x: Math.round(pt.x), y: Math.round(pt.y) } : snapToWallFace(state.project, pt);
+  state.settings.points = true;
+  commit(p => { p.points = [...(p.points || []), { id: uid('point'), kind, x: q.x, y: q.y, label: '' }]; });
+  toast(`${POINT_KINDS[kind].label}を置きました。続けて置けます（終わったら「完了」）`);
+}
+
+/** 2点をクリックしたあと、測った長さを聞いて実測メモを付ける */
+export async function addMeasure(a, b) {
+  const memo = { id: uid('memo'), x1: a.x, y1: a.y, x2: b.x, y2: b.y, value: null, note: '' };
+  if (drawnLength(memo) < 5) return;
+  const res = await modal({
+    title: '実測メモ',
+    body: `<p style="margin:0">図の上では約 <strong>${Math.round(drawnLength(memo))}cm</strong> です。</p>
+      <label class="field">実際に測った長さ<span class="unit" data-unit="cm"><input type="number" inputmode="decimal" id="memo-value" min="0" step="0.1" placeholder="空欄＝まだ測っていない"></span></label>
+      <label class="field">メモ（測った場所など）<input type="text" id="memo-note" maxlength="40" placeholder="例：冷蔵庫を置く所の幅"></label>`,
+    buttons: [{ label: 'キャンセル', value: null }, { label: 'メモを付ける', value: 'ok', primary: true }],
+    collect: body => ({ value: Number(body.querySelector('#memo-value').value), note: body.querySelector('#memo-note').value.trim() }),
+  });
+  if (res.value !== 'ok') return;
+  memo.value = res.data.value > 0 ? res.data.value : null;
+  memo.note = res.data.note;
+  state.settings.measures = true;
+  commit(p => { p.measures = [...(p.measures || []), memo]; });
 }
 
 export function clearWalls() {

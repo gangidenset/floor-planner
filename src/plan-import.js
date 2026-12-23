@@ -96,6 +96,7 @@ export async function autoDetectPlan() {
           <label class="check"><input type="checkbox" id="det-fixtures" checked> 浴槽・トイレ・洗面台・洗濯機置き場・キッチン・WIC のハンガーラックを図面から判定して配置する</label>
           <label class="check"><input type="checkbox" id="det-remove-img" checked> 作成後、読み込んだ画像を消す（壁・部屋の区切り・ドア・窓だけ残す）</label>
           <label class="check"><input type="checkbox" id="det-clear" ${hasFurniture ? (p.isSample ? 'checked' : '') : 'disabled'}> 家具のない新しいレイアウトで始める（今の配置は残ります）</label>
+          ${(p.points || []).length || (p.measures || []).length ? '<div class="note warn">間取りを作り直すと、今の間取りに付けたコンセントなどの印と実測メモは消えます（元に戻すで復元できます）。</div>' : ''}
           <p class="muted" style="margin:0">1畳 = ${M2_PER_JO}㎡ で計算します。広さを空欄にすると縮尺は「未設定」になり、寸法は目安になります。自動で追加したドア・窓は「（自動）」と表示されるので、位置と種類を確認してください。</p>
         </div>
       </div>`,
@@ -281,6 +282,12 @@ function placeFixtures(p, list, origin, k) {
   }
 }
 
+/** 間取りを作り直すと座標が変わるので、前の間取りに付けた設備の印・実測メモは消す（元に戻すで復元できる） */
+function clearMarks(p) {
+  p.points = [];
+  p.measures = [];
+}
+
 /** 画像を下絵として使う：画像全体を配置範囲にし、壁・ドア・窓は作らない */
 function useImageOnly(det, refRoom, data) {
   let k, status = 'set', reference;
@@ -306,6 +313,7 @@ function useImageOnly(det, refRoom, data) {
     p.walls = [];
     p.areas = [];
     p.openings = [];
+    clearMarks(p);
     p.scale = { status, cmPerPx: status === 'set' ? k : null, reference: { ...reference, method: 'image' } };
     p.isSample = false;
     if (data.clear) {
@@ -354,6 +362,7 @@ function commonApply(p, origin, k, opts, layoutName) {
   bg.y = Math.round(-origin.y * k);
   p.scale = { status: opts.status, cmPerPx: opts.status === 'set' ? k : null, reference: { ...opts.reference, method: 'auto' } };
   p.isSample = false;
+  clearMarks(p);
   if (opts.clearLayout) {
     const l = { id: uid('layout'), name: layoutName, furniture: [] };
     p.layouts.push(l);

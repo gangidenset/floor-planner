@@ -7,6 +7,7 @@ import { modal, toast } from './ui.js';
 import { escapeHtml } from './geometry.js';
 import { clampOpening, OPENING_LABELS } from './floorplan.js';
 import { getLastMeasure } from './canvas.js';
+import { drawnLength, measureStatus } from './plan-marks.js';
 
 const num = text => {
   const s = String(text ?? '').replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xfee0)).replace(/[．。]/g, '.').replace(/[,，]/g, '').replace(/cm|ｃｍ/gi, '').trim();
@@ -40,6 +41,9 @@ export function scaleProject(p, f) {
     if (!op.measured) op.width = Math.round(op.width * f);
     clampOpening(r, op);
   }
+  for (const o of p.points || []) { o.x = round(X(o.x)); o.y = round(Y(o.y)); }
+  // 実測メモは位置だけ動かす（測った長さは変えない）
+  for (const m of p.measures || []) Object.assign(m, { x1: round(X(m.x1)), y1: round(Y(m.y1)), x2: round(X(m.x2)), y2: round(Y(m.y2)) });
   const bg = p.background;
   if (bg) {
     bg.x = X(bg.x); bg.y = Y(bg.y); bg.width *= f; bg.height *= f;
@@ -60,6 +64,11 @@ export async function openCalibratePlan() {
       { id: `${a.id}-d`, label: `${a.label}の奥行き（いま ${Math.round(a.depth)}cm）`, len: a.depth },
     ]),
   ];
+  // 図とずれている実測メモは、測った長さも入れた状態で選べるようにする
+  for (const m of (p.measures || []).filter(o => measureStatus(o) === 'diff' && drawnLength(o) >= 10)) {
+    sources.push({ id: m.id, label: `実測メモ「${m.note || 'メモなし'}」（いま ${Math.round(drawnLength(m))}cm → 実測 ${m.value}cm）`, len: drawnLength(m), real: m.value });
+  }
+  const selected = state.selection?.kind === 'measure' ? state.selection.id : null;
   const last = getLastMeasure();
   if (last) sources.unshift({ id: 'measure', label: `「📏 測る」で最後に測った長さ（いま ${last}cm）`, len: last });
   const doors = p.openings.filter(o => o.type === 'door' || o.type === 'closet');
@@ -70,7 +79,7 @@ export async function openCalibratePlan() {
     body: `
       <p style="margin:0">内見などで実際に測った寸法を入れると、間取りを実寸に合わせ直します。図面から作った間取りは寸法が推定なので、1か所測って入れるだけで全体の精度が上がります。</p>
       <div class="field"><strong>1. 長さを合わせる</strong>（間取り全体を拡大・縮小。家具の大きさはそのまま）
-        <select id="cal-src">${sources.map(s => `<option value="${s.id}">${escapeHtml(s.label)}</option>`).join('')}</select>
+        <select id="cal-src">${sources.map(s => `<option value="${s.id}" ${s.id === selected ? 'selected' : ''}>${escapeHtml(s.label)}</option>`).join('')}</select>
         <span class="unit" data-unit="cm"><input type="text" inputmode="decimal" id="cal-real" placeholder="実際に測った長さ（例 305）"></span>
         <span class="muted" id="cal-preview">壁の端から端など、測った所と同じ所を選んでください。空欄なら拡大・縮小しません。</span>
       </div>
@@ -88,7 +97,13 @@ export async function openCalibratePlan() {
           ? `${(real / src.len * 100).toFixed(1)}% に拡大・縮小 → 間取り全体 ${Math.round(r.width * real / src.len)} × ${Math.round(r.depth * real / src.len)} cm`
           : '壁の端から端など、測った所と同じ所を選んでください。空欄なら拡大・縮小しません。';
       };
-      body.querySelector('#cal-src').addEventListener('change', upd);
+      const pick = () => {
+        const src = sources.find(s => s.id === body.querySelector('#cal-src').value);
+        if (src?.real) body.querySelector('#cal-real').value = src.real;
+        upd();
+      };
+      body.querySelector('#cal-src').addEventListener('change', pick);
+      if (selected) pick();
       body.querySelector('#cal-real').addEventListener('input', upd);
     },
     collect: body => ({

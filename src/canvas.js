@@ -1,12 +1,13 @@
 // 2D キャンバス（SVG）。ワールド座標の単位は cm。viewBox でズーム・パンを行う。
 // レイヤー：背景画像 / グリッド / 部屋 / 家具 / オーバーレイ（選択枠・ハンドル・寸法など）
-import { state, emit, beginTransaction, endTransaction, select, furnitureList, getItem, getOpening, getWall, selectedIds } from './state.js';
+import { state, emit, beginTransaction, endTransaction, select, furnitureList, getItem, getOpening, getWall, getPoint, getMeasure, selectedIds } from './state.js';
 import { aabb, worldToLocal, localToWorld, normAngle, clamp } from './geometry.js';
 import { roomSVG, wallSegment, wallDistanceSVG, syncRoomToImage } from './floorplan.js';
 import { furnitureLayerSVG } from './render.js';
 import { layerOf } from './data/furniture-library.js';
 import { followTable, poseOf, withAttachedChairs } from './table-chairs.js';
 import { enclosedRect } from './area-draw.js';
+import { marksSVG, snapToWallFace, snapMeasureEnd } from './plan-marks.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 const view = { x: -100, y: -100, k: 1 };
@@ -19,6 +20,7 @@ let calibPoints = [];
 let roomDraft = null;
 let marquee = null; // Shift＋ドラッグの範囲選択 { x1, y1, x2, y2 }
 let measure = null; // 距離を測るモード { a, b, done }
+let memoDraft = null; // 実測メモを付けるモード { a: 始点（null なら未開始）, b: マウスの位置 }
 let lastMeasure = null; // 最後に測った2点（「実寸で合わせる」で使う）
 
 /** 最後に「📏 測る」で測った長さ（cm）。まだなければ null */
@@ -43,8 +45,9 @@ export function initCanvas(el, callbacks) {
     <g id="layer-bg"></g>
     <g id="layer-room"></g>
     <g id="layer-furniture"></g>
+    <g id="layer-marks"></g>
     <g id="layer-overlay"></g>`;
-  for (const n of ['grid', 'bg', 'room', 'furniture', 'overlay']) layers[n] = svg.querySelector(`#layer-${n}`);
+  for (const n of ['grid', 'bg', 'room', 'furniture', 'marks', 'overlay']) layers[n] = svg.querySelector(`#layer-${n}`);
 
   svg.addEventListener('pointerdown', onPointerDown);
   svg.addEventListener('pointermove', onPointerMove);
@@ -284,6 +287,11 @@ function render() {
     layers.furniture.innerHTML = furnitureLayerSVG(furnitureList(), { validation: st.issues ? validation : null, labels: st.labels });
   }
 
+  // 設備の印・実測メモ
+  layers.marks.innerHTML = marksSVG(p, { px, points: st.points, measures: st.measures, interactive: !state.preview, selection: state.selection });
+  // ほかのモードの間は、下の壁や床をクリックできるようにする
+  layers.marks.style.pointerEvents = state.mode === 'select' ? '' : 'none';
+
   layers.overlay.innerHTML = overlaySVG(p, px);
 }
 
@@ -358,6 +366,18 @@ function overlaySVG(p, px) {
       s += `<text x="${mx}" y="${my - 8 * px}" font-size="${fs}" font-weight="700" text-anchor="middle" fill="#7c3aed" stroke="#fff" stroke-width="${fs * 0.3}" paint-order="stroke" style="pointer-events:none">${Math.round(len)} cm</text>`;
     }
   }
+  // 実測メモを付ける
+  if (state.mode !== 'add-memo') memoDraft = null;
+  if (memoDraft) {
+    const { a, b } = memoDraft;
+    const dot = q => `<circle cx="${q.x}" cy="${q.y}" r="${5 * px}" fill="#15803d" stroke="#fff" stroke-width="1.5" vector-effect="non-scaling-stroke" style="pointer-events:none"/>`;
+    if (a) {
+      const fs = 13 * px;
+      s += `<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="#15803d" stroke-width="2" vector-effect="non-scaling-stroke" stroke-dasharray="6 4" style="pointer-events:none"/>${dot(a)}`;
+      s += `<text x="${(a.x + b.x) / 2}" y="${(a.y + b.y) / 2 - 10 * px}" font-size="${fs}" font-weight="700" text-anchor="middle" fill="#15803d" stroke="#fff" stroke-width="${fs * 0.3}" paint-order="stroke" style="pointer-events:none">図 ${Math.round(Math.hypot(b.x - a.x, b.y - a.y))} cm</text>`;
+    }
+    s += dot(b);
+  }
   if (marquee) {
     const r = normRect(marquee);
     s += `<rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" fill="rgba(31,111,235,0.08)" stroke="#1f6feb" stroke-width="1.4" vector-effect="non-scaling-stroke" stroke-dasharray="4 3" style="pointer-events:none"/>`;
@@ -417,6 +437,12 @@ function selectionSVG(p, f, px, st) {
   s += `<text x="${(b.minX + b.maxX) / 2}" y="${b.maxY + 16 * px}" font-size="${fs}" text-anchor="middle" fill="#1f6feb" stroke="#fff" stroke-width="${fs * 0.35}" paint-order="stroke" style="pointer-events:none">${lbl}</text>`;
   if (st.dims && layerOf(f) !== 'ceiling') s += wallDistanceSVG(p.room, b, px);
   return s;
+}
+
+/** 実測メモの端：近くの壁の面にそろえ、ほぼ縦・横ならまっすぐにする（Alt で解除） */
+function memoPoint(pt, start, e) {
+  if (e.altKey) return { x: Math.round(pt.x), y: Math.round(pt.y) };
+  return snapMeasureEnd(state.project, pt, 10 / view.k, start);
 }
 
 /** Shift を押しているときは、始点から縦か横のまっすぐな線にそろえる */
@@ -524,6 +550,23 @@ function onPointerDown(e) {
     requestRender();
     return;
   }
+  // 設備の印を置く
+  if (state.mode.startsWith('point-')) {
+    cb.onPlacePoint?.(state.mode.slice(6), pt, e.altKey);
+    return;
+  }
+  // 実測メモを付ける：2点をクリックすると、測った長さを聞く
+  if (state.mode === 'add-memo') {
+    const q = memoPoint(pt, memoDraft?.a, e);
+    if (!memoDraft?.a) memoDraft = { a: q, b: q };
+    else {
+      const { a } = memoDraft;
+      memoDraft = null;
+      setTimeout(() => cb.onMemoDrawn?.(a, q), 30);
+    }
+    requestRender();
+    return;
+  }
   if (state.mode === 'room') {
     const s = state.settings.snap ? 5 : 1;
     roomDraft = { x1: snapValue(pt.x, s), y1: snapValue(pt.y, s), x2: snapValue(pt.x, s), y2: snapValue(pt.y, s) };
@@ -550,6 +593,23 @@ function onPointerDown(e) {
     const h = handle.dataset.handle;
     beginTransaction();
     drag = { type: h === 'rot' ? 'rotate' : 'resize', handle: h, orig: { ...sel }, id: sel.id, tx: true };
+    return;
+  }
+  const pEl = t.closest('[data-point-id]');
+  const point = pEl && getPoint(pEl.dataset.pointId);
+  if (point) {
+    select({ kind: 'point', id: point.id });
+    beginTransaction();
+    drag = { type: 'point', id: point.id, ox: pt.x - point.x, oy: pt.y - point.y, tx: true, moved: false, sx: e.clientX, sy: e.clientY };
+    return;
+  }
+  const mEl = t.closest('[data-measure-id]');
+  const memo = mEl && getMeasure(mEl.dataset.measureId);
+  if (memo) {
+    const end = t.closest('[data-measure-end]')?.dataset.measureEnd;
+    select({ kind: 'measure', id: memo.id });
+    beginTransaction();
+    drag = { type: 'measure', id: memo.id, end, orig: { ...memo }, x0: pt.x, y0: pt.y, tx: true, moved: false, sx: e.clientX, sy: e.clientY };
     return;
   }
   const fEl = t.closest('[data-id]');
@@ -639,6 +699,11 @@ function onPointerMove(e) {
     measure.b = alignMeasure(measure.a, { x: Math.round(pt.x), y: Math.round(pt.y) }, e.shiftKey);
     requestRender();
   }
+  if (state.mode === 'add-memo') {
+    const q = memoPoint(pt, memoDraft?.a, e);
+    memoDraft = { a: memoDraft?.a || null, b: q };
+    requestRender();
+  }
   if (!drag) return;
   const p = state.project;
 
@@ -706,6 +771,28 @@ function onPointerMove(e) {
       const before = poseOf(item);
       item.rotation = normAngle(ang);
       followTable(item, before);
+      break;
+    }
+    case 'point': {
+      if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 3) return;
+      drag.moved = true;
+      const o = getPoint(drag.id);
+      const q = { x: Math.round(pt.x - drag.ox), y: Math.round(pt.y - drag.oy) };
+      Object.assign(o, o.kind === 'light' || e.altKey ? q : snapToWallFace(p, q));
+      break;
+    }
+    case 'measure': {
+      if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 3) return;
+      drag.moved = true;
+      const m = getMeasure(drag.id), o = drag.orig;
+      if (drag.end) {
+        const other = drag.end === '1' ? { x: o.x2, y: o.y2 } : { x: o.x1, y: o.y1 };
+        const q = memoPoint(pt, other, e);
+        m[`x${drag.end}`] = q.x; m[`y${drag.end}`] = q.y;
+      } else {
+        const dx = Math.round(pt.x - drag.x0), dy = Math.round(pt.y - drag.y0);
+        Object.assign(m, { x1: o.x1 + dx, y1: o.y1 + dy, x2: o.x2 + dx, y2: o.y2 + dy });
+      }
       break;
     }
     case 'opening': {

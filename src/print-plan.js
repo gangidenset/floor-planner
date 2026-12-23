@@ -41,6 +41,8 @@ export async function openPrintPlan() {
       <label class="check"><input type="checkbox" id="pp-area" checked> 部屋ごとの大きさ（cm・畳）を書く</label>
       <label class="check"><input type="checkbox" id="pp-names" checked> 家具の名前を書く</label>
       <label class="check"><input type="checkbox" id="pp-sizes" checked> 家具の大きさ（幅×奥行き cm）を書く</label>
+      <label class="check"><input type="checkbox" id="pp-points" checked> コンセント・TV端子・照明の印を入れる</label>
+      <label class="check"><input type="checkbox" id="pp-measures"> 実測メモを入れる（まだ測っていない所も分かります）</label>
       <label class="check"><input type="checkbox" id="pp-bg" ${p.background ? '' : 'disabled'}> 下絵の画像（読み込んだ間取り図）も入れる</label>
       <label class="check"><input type="checkbox" id="pp-list"> 2ページ目に家具リスト（値段・搬入チェック付き）を付ける</label>
       <label class="field">用紙の向き
@@ -52,6 +54,8 @@ export async function openPrintPlan() {
       labels: body.querySelector('#pp-names').checked,
       furnitureSizes: body.querySelector('#pp-sizes').checked,
       showBg: body.querySelector('#pp-bg').checked,
+      points: body.querySelector('#pp-points').checked,
+      measures: body.querySelector('#pp-measures').checked,
       list: body.querySelector('#pp-list').checked,
       orient: body.querySelector('#pp-orient').value,
     }),
@@ -60,7 +64,7 @@ export async function openPrintPlan() {
   const o = res.data;
   const furniture = furnitureList();
   const pxPerCm = 2;
-  const { svg, width, height } = exportSVG(p, furniture, { showBg: o.showBg, dims: true, labels: o.labels, title: '', pxPerCm });
+  const { svg, width, height } = exportSVG(p, furniture, { showBg: o.showBg, dims: true, labels: o.labels, points: o.points, measures: o.measures, title: '', pxPerCm });
   const px = (1 / pxPerCm) * 1.6; // exportSVG と同じ文字の大きさの基準
   const full = svg.replace(/<\/svg>\s*$/, `${extraSVG(p, furniture, o, px)}</svg>`)
     .replace(/ width="\d+" height="\d+"/, ' width="100%" height="100%" preserveAspectRatio="xMidYMid meet"');

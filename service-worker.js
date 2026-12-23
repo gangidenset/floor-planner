@@ -2,7 +2,7 @@
 // 方針：ネットワーク優先（常に最新のアプリを使う）→ つながらないときはキャッシュで起動する。
 // アプリのファイルを追加・削除したら SHELL を更新し、CACHE の番号を上げる。
 
-const CACHE = 'floor-planner-v2';
+const CACHE = 'floor-planner-v3';
 const SHELL = [
   './',
   './index.html',
@@ -30,6 +30,7 @@ const SHELL = [
   './src/plan-detect.js',
   './src/plan-fixtures.js',
   './src/plan-import.js',
+  './src/plan-marks.js',
   './src/plan-review.js',
   './src/print-plan.js',
   './src/render.js',
