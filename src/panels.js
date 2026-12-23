@@ -9,6 +9,7 @@ import { toast } from './ui.js';
 import { autoDetectPlan } from './plan-import.js';
 import { isDiningTable, followTable, poseOf, attachNearbyChairs } from './table-chairs.js';
 import { openPlanReview } from './plan-review.js';
+import { rotatePlan } from './rotate-plan.js';
 import { openCalibratePlan } from './calibrate-plan.js';
 import { editCustomFurniture } from './custom-furniture.js';
 import { M2_PER_JO } from './plan-detect.js';
@@ -253,6 +254,7 @@ export function initPropsPanel(el) {
       case 'rotate-opening': { const op = getOpening(state.selection.id); commit(() => { op.orient = op.orient === 'v' ? 'h' : 'v'; }); break; }
       case 'add-wall': A.addWall(); break;
       case 'review-plan': openPlanReview(); break;
+      case 'rotate-plan': rotatePlan(Number(arg)); break;
       case 'calibrate-plan': openCalibratePlan(); break;
       case 'clear-walls': A.clearWalls(); break;
       case 'rotate-wall': {
@@ -514,6 +516,10 @@ function roomProps() {
       ${field('畳数', 'room.jo', { unit: '畳', step: 0.1, min: 1, attrs: 'data-commit="change"' })}
     </div>
     <p class="muted" style="margin:0">広さ（㎡・畳）を入力すると、縦横比を保ったまま部屋${p.background ? 'と間取り図' : ''}の大きさを合わせます（1畳＝${M2_PER_JO}㎡）。</p>
+    <div class="btn-row">
+      <button data-act="rotate-plan" data-arg="3" title="壁・ドア・家具・下絵をまとめて左に90°回します">⟲ 間取りを左に90°</button>
+      <button data-act="rotate-plan" data-arg="1" title="壁・ドア・家具・下絵をまとめて右に90°回します">間取りを右に90° ⟳</button>
+    </div>
     <div class="btn-row">${modeBtn('room', '部屋の輪郭をドラッグで描く')}</div>
     <div class="btn-row"><button data-act="calibrate-plan" title="内見で測った長さ・ドアの幅を入れて、間取りを実寸に合わせ直します">📐 実寸で合わせる（測った寸法を入力）</button></div>
     <p class="muted">家具の位置・サイズはすべて実寸（cm）で管理しています。</p>

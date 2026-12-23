@@ -26,9 +26,15 @@ export function listProjects() {
   return readIndex().sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
 }
 
+/** 使っていない画像（削除した下絵、前の向きの下絵）は保存・書き出しに含めない。開いている間取りの方は、元に戻せるように残す */
+function withUsedAssets(project) {
+  const id = project.background?.assetId;
+  return { ...project, assets: id && project.assets?.[id] ? { [id]: project.assets[id] } : {} };
+}
+
 export function saveProject(project) {
   const now = new Date().toISOString();
-  const data = { ...project, updatedAt: now };
+  const data = { ...withUsedAssets(project), updatedAt: now };
   try {
     localStorage.setItem(PROJECT_KEY(project.id), JSON.stringify(data));
   } catch (e) {
@@ -102,7 +108,7 @@ function safeName(name) {
 }
 
 export function exportProjectJSON(project) {
-  const blob = new Blob([JSON.stringify({ ...project, exportedAt: new Date().toISOString(), app: 'AI Floor Planner' }, null, 2)], { type: 'application/json' });
+  const blob = new Blob([JSON.stringify({ ...withUsedAssets(project), exportedAt: new Date().toISOString(), app: 'AI Floor Planner' }, null, 2)], { type: 'application/json' });
   downloadBlob(blob, `${safeName(project.name)}.json`);
 }
 
@@ -144,7 +150,7 @@ export function exportAllBackup(current) {
     if (current && meta.id === current.id) continue;
     try { const raw = localStorage.getItem(PROJECT_KEY(meta.id)); if (raw) projects.push(JSON.parse(raw)); } catch { /* 壊れたデータは飛ばす */ }
   }
-  if (current && !current.isSample) projects.unshift(current);
+  if (current && !current.isSample) projects.unshift(withUsedAssets(current));
   const now = new Date();
   const blob = new Blob([JSON.stringify({ app: 'AI Floor Planner', kind: 'backup', exportedAt: now.toISOString(), projects, customFurniture: exportCustomFurniture() }, null, 2)], { type: 'application/json' });
   const ymd = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`;

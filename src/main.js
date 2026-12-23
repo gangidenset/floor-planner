@@ -11,6 +11,7 @@ import * as A from './actions.js';
 import { modal, toast, confirmDialog } from './ui.js';
 import { autoDetectPlan } from './plan-import.js';
 import { openFurnitureList } from './furniture-list.js';
+import { rotatePlan } from './rotate-plan.js';
 import { openPrintPlan } from './print-plan.js';
 import { open3DView } from './view3d.js';
 import { createArea } from './area-draw.js';
@@ -22,6 +23,7 @@ const $ = id => document.getElementById(id);
 let validation = null;
 let previewValidation = null;
 let spaceDown = false;
+let lastRoomSize = '';
 
 // ---------------------------------------------------------------------------
 // 起動
@@ -77,7 +79,10 @@ function onState(reason) {
   previewValidation = state.preview ? (state.preview.proposal.validation ||= validateLayout(p, state.preview.proposal.furniture)) : null;
   setValidation(validation, previewValidation);
   requestRender();
-  if (reason === 'project') setTimeout(fitToView, 0);
+  // 開いたときと、元に戻す・やり直すで間取りの大きさ・向きが変わったときは全体を表示し直す
+  const roomSize = `${p.room.width}x${p.room.depth}`;
+  if (reason === 'project' || (reason === 'history' && roomSize !== lastRoomSize)) setTimeout(fitToView, 0);
+  lastRoomSize = roomSize;
 
   renderPropsPanel(validation);
   if (reason !== 'drag') {
@@ -268,9 +273,6 @@ function saveProject() {
   try {
     const p = state.project;
     if (p.isSample && p.name === 'サンプル LDK') p.name = 'サンプル LDK（保存版）';
-    // 削除した背景画像のデータは保存しない
-    const used = p.background?.assetId;
-    p.assets = used && p.assets?.[used] ? { [used]: p.assets[used] } : {};
     state.savedAt = storage.saveProject(p);
     state.dirty = false;
     emit('saved');
@@ -348,6 +350,7 @@ function showHelp() {
       <li><strong>実寸で合わせる</strong>：右パネルの「📐 実寸で合わせる」で、測った長さ・ドアの幅を入れて間取りを実寸に直す</li>
       <li><strong>コンセント・TV端子・照明</strong>：右パネルの「＋ コンセント」などを押して、位置をクリック。家具がふさぐとチェックで知らせます</li>
       <li><strong>実測メモ</strong>：右パネルの「📐 実測メモを付ける」で両端をクリックし、測った長さを入力。空欄なら「まだ測っていない所」として残ります</li>
+      <li><strong>間取りを回す</strong>：「その他」→「間取り全体を90°回す」、または右パネル「部屋」のボタン。壁・ドア・家具・下絵をまとめて回します</li>
       <li><strong>立体表示</strong>：下の「🧊 立体表示」または <kbd>V</kbd> キー。斜め上から見た図を90°ずつ回して確認</li>
       <li><strong>印刷・PDF</strong>：「その他」→「印刷・PDF」で寸法入りの間取り図を A4 に（PDF は印刷画面で「PDF に保存」）</li>
       <li><strong>距離を測る</strong>：下の「📏 測る」または <kbd>M</kbd> キーで、2点をクリック（<kbd>Shift</kbd> で縦・横にそろえる）</li>
@@ -412,6 +415,7 @@ function wireUI() {
     const a = e.target.closest('[data-action]')?.dataset.action;
     if (a === 'export-json') { storage.exportProjectJSON(state.project); toast('このプロジェクトをファイルに書き出しました', 'ok'); }
     if (a === 'furniture-list') openFurnitureList();
+    if (a === 'rotate-plan') rotatePlan(1);
     if (a === 'print-plan') openPrintPlan();
     if (a === 'backup-all') {
       const n = storage.exportAllBackup(state.project);
