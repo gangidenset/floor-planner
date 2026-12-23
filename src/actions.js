@@ -167,13 +167,46 @@ export function flipSelected() {
   commit(() => { for (const f of items) f.mirror = !f.mirror; });
 }
 
+/** 家具が部屋の外・壁に入り込んでいないか */
+function clearOfWalls(f) {
+  const { room, walls } = state.project;
+  if (outsideAmount(f, room) > 0.5) return false;
+  const poly = corners(f);
+  return !(walls || []).some(w => polygonOverlapDepth(poly, rectPolygon(w)) > 0.5);
+}
+
+// 直前に回した家具の、ずらす前の位置（続けて回したときに少しずつずれていかないように）
+let lastTurn = null;
+
+/** その場で回す。回したせいで壁に食い込むときは、いちばん近い入る所までずらす */
+function turnInPlace(f, delta) {
+  const clearBefore = clearOfWalls(f);
+  const t = lastTurn;
+  const again = t && t.id === f.id && t.x === f.x && t.y === f.y && t.rotation === f.rotation;
+  const base = again ? t.base : { x: f.x, y: f.y };
+  const next = { ...f, ...base, rotation: normAngle((f.rotation || 0) + delta) };
+  if (clearBefore && layerOf(f) === 'normal' && !clearOfWalls(next)) {
+    const max = Math.ceil(Math.abs(f.width - f.depth) / 2) + 2;
+    const free = [];
+    for (let dx = -max; dx <= max; dx += 1) for (let dy = -max; dy <= max; dy += 1) free.push([dx, dy, dx * dx + dy * dy]);
+    free.sort((a, b) => a[2] - b[2]);
+    const hit = free.find(([dx, dy]) => clearOfWalls({ ...next, x: base.x + dx, y: base.y + dy }));
+    if (hit) { next.x = base.x + hit[0]; next.y = base.y + hit[1]; }
+  }
+  Object.assign(f, { x: next.x, y: next.y, rotation: next.rotation });
+  lastTurn = { id: f.id, x: f.x, y: f.y, rotation: f.rotation, base };
+}
+
 /** 回転。1つならその場で、複数なら並びを保ったまま全体の中心のまわりに回す。固定した家具は動かさない */
 export function rotateSelected(delta) {
   const items = selectedItems().filter(f => !f.locked);
-  if (!items.length) return;
+  if (!items.length) {
+    if (selectedItems().length) toast('この家具は固定されているので回せません。右パネル（スマホは「詳細」）の「位置を固定する」を外してください');
+    return;
+  }
   if (items.length === 1) {
     const f = items[0];
-    commit(() => { const before = poseOf(f); f.rotation = normAngle((f.rotation || 0) + delta); followTable(f, before); });
+    commit(() => { const before = poseOf(f); turnInPlace(f, delta); followTable(f, before); });
     return;
   }
   const all = withAttachedChairs(items).filter(f => !f.locked);

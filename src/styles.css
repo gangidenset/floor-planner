@@ -134,6 +134,9 @@ input[type="color"] { width: 40px; height: 30px; padding: 2px; border: 1px solid
 .canvas .handle-nw, .canvas .handle-se { cursor: nwse-resize; }
 .canvas .handle-ne, .canvas .handle-sw { cursor: nesw-resize; }
 .canvas .handle-rot { cursor: grab; }
+.canvas .rotate-btn { cursor: pointer; }
+.canvas .rotate-btn .rb { fill: var(--accent); stroke: #fff; stroke-width: 2; }
+.canvas .rotate-btn:hover .rb { fill: #1a5fd0; }
 .canvas .bg-image { cursor: move; }
 .canvas-area.mode-calibrate .canvas, .canvas-area.mode-room .canvas, .canvas-area.mode-erase .canvas, .canvas-area.mode-place .canvas { cursor: crosshair; }
 .canvas-area.mode-erase .canvas *, .canvas-area.mode-place .canvas * { cursor: crosshair !important; }

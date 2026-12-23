@@ -18,6 +18,8 @@ let validation = null;
 let previewValidation = null;
 let calibPoints = [];
 let roomDraft = null;
+// 指で操作する端末では、回転のボタンとハンドルを大きくする
+const coarse = window.matchMedia('(pointer: coarse)');
 let marquee = null; // Shift＋ドラッグの範囲選択 { x1, y1, x2, y2 }
 let measure = null; // 距離を測るモード { a, b, done }
 let memoDraft = null; // 実測メモを付けるモード { a: 始点（null なら未開始）, b: マウスの位置 }
@@ -334,6 +336,7 @@ function overlaySVG(p, px) {
       const f = getItem(state.selection.id);
       if (f) s += selectionSVG(p, f, px, st);
     }
+    s += rotateButtonsSVG(ids.map(getItem).filter(f => f && !f.locked), px);
   }
   // 壁を描く（引いている途中の壁・長さ・吸い付いた点）
   if (state.mode !== 'draw-wall') wallDraw = null;
@@ -422,9 +425,12 @@ function selectionSVG(p, f, px, st) {
   s += `<rect x="${-hw - pad}" y="${-hd - pad}" width="${f.width + pad * 2}" height="${f.depth + pad * 2}" fill="none" stroke="#1f6feb" stroke-width="1.6" vector-effect="non-scaling-stroke" stroke-dasharray="5 3" style="pointer-events:none"/>`;
   if (!f.locked) {
     const hpos = { nw: [-hw, -hd], n: [0, -hd], ne: [hw, -hd], e: [hw, 0], se: [hw, hd], s: [0, hd], sw: [-hw, hd], w: [-hw, 0] };
-    const rotY = -hd - 30 * px;
+    const rotR = coarse.matches ? 14 : 11;
+    const rotY = -hd - 38 * px;
     s += `<line x1="0" y1="${-hd - pad}" x2="0" y2="${rotY}" stroke="#1f6feb" stroke-width="1.2" vector-effect="non-scaling-stroke" style="pointer-events:none"/>`;
-    s += `<circle data-handle="rot" cx="0" cy="${rotY}" r="${7 * px}" fill="#fff" stroke="#1f6feb" stroke-width="2" vector-effect="non-scaling-stroke" class="handle-rot"/>`;
+    s += `<g data-handle="rot" class="handle-rot" transform="translate(0 ${rotY}) scale(${px})"><title>ドラッグで回転</title>
+      <circle r="${rotR + 9}" fill="transparent"/><circle r="${rotR}" fill="#fff" stroke="#1f6feb" stroke-width="2"/>
+      <path d="M-5,-1 A5.2,5.2 0 1 1 -3,4 M-5,-6 V-1 H0" fill="none" stroke="#1f6feb" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></g>`;
     for (const [name, [x, y]] of Object.entries(hpos)) {
       if (name.length === 1 && (name === 'n' || name === 's' ? f.width * view.k < 40 : f.depth * view.k < 40)) continue;
       s += `<rect data-handle="${name}" x="${x - hs / 2}" y="${y - hs / 2}" width="${hs}" height="${hs}" fill="#fff" stroke="#1f6feb" stroke-width="1.6" vector-effect="non-scaling-stroke" class="handle-${name}"/>`;
@@ -435,8 +441,33 @@ function selectionSVG(p, f, px, st) {
   const fs = 11 * px;
   const lbl = `${Math.round(f.width)} × ${Math.round(f.depth)} cm${f.locked ? '（固定）' : ''}`;
   s += `<text x="${(b.minX + b.maxX) / 2}" y="${b.maxY + 16 * px}" font-size="${fs}" text-anchor="middle" fill="#1f6feb" stroke="#fff" stroke-width="${fs * 0.35}" paint-order="stroke" style="pointer-events:none">${lbl}</text>`;
-  if (st.dims && layerOf(f) !== 'ceiling') s += wallDistanceSVG(p.room, b, px);
+  if (drag?.type === 'rotate') {
+    // 回している間は、今の角度を大きく出す
+    const deg = Math.round(f.rotation || 0);
+    s += `<g transform="translate(${f.x} ${f.y}) scale(${px})" style="pointer-events:none"><rect x="-34" y="-16" width="68" height="32" rx="16" fill="#1f6feb"/><text font-size="17" font-weight="700" text-anchor="middle" dominant-baseline="central" fill="#fff">${deg}°</text></g>`;
+  } else if (st.dims && layerOf(f) !== 'ceiling') s += wallDistanceSVG(p.room, b, px);
   return s;
+}
+
+/** 選んだ家具の上に出す「左に90°」「右に90°」のボタン（家具の向きによらず、いつも画面に対してまっすぐ） */
+function rotateButtonsSVG(items, px) {
+  if (!items.length || state.mode !== 'select' || (drag && drag.type !== 'pan')) return '';
+  const boxes = items.map(f => aabb(f));
+  const minX = Math.min(...boxes.map(b => b.minX)), maxX = Math.max(...boxes.map(b => b.maxX));
+  const minY = Math.min(...boxes.map(b => b.minY)), maxY = Math.max(...boxes.map(b => b.maxY));
+  const r = coarse.matches ? 20 : 15;
+  const gap = r + (coarse.matches ? 28 : 24); // 間に回転ハンドルが入る
+  const { w, h } = size();
+  // 上に入らないとき（画面の上端・レイアウト切り替えの下）は家具の下に出し、画面の外には出さない
+  const top = view.y + 62 * px;
+  let y = minY - 38 * px;
+  if (y - r * px < top) y = maxY + (34 + r) * px;
+  y = clamp(y, top, view.y + (h - r - 8) * px);
+  const x = clamp((minX + maxX) / 2, view.x + (gap + r + 6) * px, view.x + (w - gap - r - 6) * px);
+  const btn = (dir, label) => `<g data-rotate="${dir * 90}" class="rotate-btn" transform="translate(${x + dir * gap * px} ${y}) scale(${px})"><title>${label}</title>
+    <circle r="${r + 4}" fill="transparent"/><circle class="rb" r="${r}"/>
+    <g transform="scale(${(dir * r) / 15} ${r / 15})"><path d="M-6,-2 A6.5,6.5 0 1 1 -4.5,5 M6.5,-7 V-2 H1.5" transform="rotate(8)" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></g></g>`;
+  return btn(-1, '左に90°回す') + btn(1, '右に90°回す');
 }
 
 /** 実測メモの端：近くの壁の面にそろえ、ほぼ縦・横ならまっすぐにする（Alt で解除） */
@@ -587,12 +618,16 @@ function onPointerDown(e) {
   }
   if (state.preview) { startPan(); return; }
 
+  const turn = t.closest('[data-rotate]');
+  if (turn) { cb.onRotate?.(Number(turn.dataset.rotate)); return; }
   const handle = t.closest('[data-handle]');
   const sel = state.selection?.kind === 'furniture' && selectedIds().length === 1 ? getItem(state.selection.id) : null;
   if (handle && sel && !sel.locked) {
     const h = handle.dataset.handle;
     beginTransaction();
     drag = { type: h === 'rot' ? 'rotate' : 'resize', handle: h, orig: { ...sel }, id: sel.id, tx: true };
+    // つかんだ瞬間に向きが飛ばないように、つかんだ所からの角度の差で回す
+    if (h === 'rot') drag.grab = Math.atan2(pt.x - sel.x, -(pt.y - sel.y)) * 180 / Math.PI;
     return;
   }
   const pEl = t.closest('[data-point-id]');
@@ -766,8 +801,10 @@ function onPointerMove(e) {
     }
     case 'rotate': {
       const item = getItem(drag.id);
-      let ang = Math.atan2(pt.x - item.x, -(pt.y - item.y)) * 180 / Math.PI;
-      ang = e.shiftKey ? Math.round(ang) : Math.round(ang / 15) * 15;
+      let ang = (drag.orig.rotation || 0) + Math.atan2(pt.x - item.x, -(pt.y - item.y)) * 180 / Math.PI - drag.grab;
+      // 縦・横の近くではまっすぐに吸い付き、それ以外は5°刻み（Shift で1°刻み）
+      const straight = Math.round(ang / 90) * 90;
+      ang = e.shiftKey ? Math.round(ang) : Math.abs(ang - straight) <= 8 ? straight : Math.round(ang / 5) * 5;
       const before = poseOf(item);
       item.rotation = normAngle(ang);
       followTable(item, before);
@@ -888,8 +925,10 @@ function onPointerUp(e) {
     select(ids.length ? { kind: 'furniture', id: ids[ids.length - 1], ids: ids.length > 1 ? ids : undefined } : null);
     requestRender();
   }
-  if (drag.tx) endTransaction();
-  drag = null;
+  const tx = drag.tx;
+  drag = null; // 先に終わらせて、回転のボタンなどを描き直せるようにする
+  if (tx) endTransaction();
+  requestRender();
 }
 
 function onWheel(e) {

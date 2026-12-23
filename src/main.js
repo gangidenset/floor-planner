@@ -46,6 +46,7 @@ function boot() {
     onWallDrawn: (a, b) => A.addWallSegment(a, b),
     onAreaDrawn: rect => createArea(rect),
     onAreaMissed: () => toast('そこは壁の上か、部屋の外です。部屋の中をクリックしてください'),
+    onRotate: deg => A.rotateSelected(deg),
     onPlacePoint: (kind, pt, free) => A.placePoint(kind, pt, free),
     onMemoDrawn: (a, b) => A.addMeasure(a, b),
     snapOpening: (op, pt) => A.snapToWall(state.project, op, pt),
@@ -341,7 +342,7 @@ function showHelp() {
       <li><strong>家具を追加</strong>：左の一覧をクリック（画面中央の空いている場所に追加）またはキャンバスへドラッグ</li>
       <li><strong>移動</strong>：家具をドラッグ（グリッドと壁にスナップ。<kbd>Alt</kbd>を押しながらで解除）／矢印キーで1cm（<kbd>Shift</kbd>で10cm）</li>
       <li><strong>サイズ変更</strong>：四隅・辺の□ハンドルをドラッグ、または右パネルで数値入力</li>
-      <li><strong>回転</strong>：上の○ハンドルをドラッグ（15°刻み、<kbd>Shift</kbd>で1°）、<kbd>R</kbd>キーで90°、右パネルのボタン</li>
+      <li><strong>回転</strong>：家具を選ぶと上に出る左右の青いボタンで90°ずつ。真ん中の○をドラッグすると好きな角度に（縦・横に吸い付き、ほかは5°刻み、<kbd>Shift</kbd>で1°）。<kbd>R</kbd>キーでも90°</li>
       <li><strong>複製・削除</strong>：<kbd>Ctrl</kbd>+<kbd>D</kbd>／<kbd>Delete</kbd>、または右パネル</li>
       <li><strong>複数選択</strong>：<kbd>Shift</kbd>+クリックで追加・解除、<kbd>Shift</kbd>+何もない所をドラッグで範囲選択、<kbd>Ctrl</kbd>+<kbd>A</kbd>ですべて。選んだ家具はまとめて移動・回転・固定・複製・削除できます</li>
       <li><strong>左右反転</strong>：<kbd>F</kbd> キー、または右パネルの「⇋ 左右反転」（ナイトテーブルの側、L字ソファの向きなど）</li>
